@@ -155,10 +155,10 @@ export default function App() {
 
       {/* Main layout */}
       <div className="flex-1 flex overflow-hidden min-h-0">
-        {/* Dark sidebar */}
-        <div className="w-44 flex-shrink-0 bg-[#111827] flex flex-col py-4 px-2 gap-0.5">
+        {/* Light sidebar */}
+        <div className="w-44 flex-shrink-0 bg-[#f9fafb] border-r border-[#e5e7eb] flex flex-col py-4 px-2 gap-0.5">
           <div className="px-2 mb-3">
-            <p className="text-[10px] font-bold text-[#6b7280] uppercase tracking-wider">Mail</p>
+            <p className="text-[10px] font-bold text-[#9ca3af] uppercase tracking-wider">Mail</p>
           </div>
           {(["inbox", "archived"] as Folder[]).map((f) => (
             <button
@@ -166,8 +166,8 @@ export default function App() {
               onClick={() => { setFolder(f); setSelectedEmail(null); }}
               className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors ${
                 folder === f
-                  ? "bg-white/10 text-white"
-                  : "text-[#9ca3af] hover:text-white hover:bg-white/5"
+                  ? "bg-white text-[#111] shadow-sm border border-[#e5e7eb]"
+                  : "text-[#6b7280] hover:text-[#111] hover:bg-white/70"
               }`}
             >
               <span className="text-[13px] w-4 text-center leading-none">
@@ -184,8 +184,8 @@ export default function App() {
 
           {/* Bottom of sidebar */}
           <div className="mt-auto px-2">
-            <div className="h-px bg-white/5 mb-3" />
-            <p className="text-[10px] text-[#4b5563] leading-snug">
+            <div className="h-px bg-[#e5e7eb] mb-3" />
+            <p className="text-[10px] text-[#9ca3af] leading-snug">
               UI adapts to how you read
             </p>
           </div>
