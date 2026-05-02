@@ -8,12 +8,20 @@ interface Props {
   onScrollDepth: (pct: number) => void;
 }
 
+const TYPE_COLOR: Record<string, string> = {
+  urgent: "#ef4444",
+  newsletter: "#3b82f6",
+  thread: "#8b5cf6",
+  promo: "#f97316",
+  oneliner: "#9ca3af",
+};
+
 export default function EmailDetail({ email, onClose, onScrollDepth }: Props) {
   const [summary, setSummary] = useState<string | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(false);
   const [showFull, setShowFull] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const shouldSummarize = email.type === "newsletter" || email.type === "thread";
+  const shouldSummarize = email.body.length > 200 && email.type !== "urgent" && email.type !== "oneliner";
 
   useEffect(() => {
     setSummary(null);
@@ -44,19 +52,20 @@ export default function EmailDetail({ email, onClose, onScrollDepth }: Props) {
     return () => el.removeEventListener("scroll", handler);
   }, [email.id, onScrollDepth]);
 
-  const TYPE_COLORS: Record<string, string> = {
-    urgent: "#ef4444", newsletter: "#8b5cf6", thread: "#3b82f6", promo: "#6b7280", notification: "#9ca3af",
-  };
+  const color = TYPE_COLOR[email.type] ?? "#9ca3af";
 
   return (
     <div className="h-full flex flex-col bg-white">
       <div className="flex-shrink-0 flex items-center gap-3 px-4 py-3 border-b border-[#e5e7eb]">
-        <button onClick={() => onClose()} className="text-sm text-[#6b7280] hover:text-[#111] transition-colors">
+        <button
+          onClick={() => onClose()}
+          className="text-sm text-[#6b7280] hover:text-[#111] transition-colors"
+        >
           ← Back
         </button>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold text-[#111] truncate">{email.subject}</p>
-          <p className="text-xs text-[#6b7280]">{email.from}</p>
+          <p className="text-xs text-[#6b7280]">{email.from} · {email.fromEmail}</p>
         </div>
         <button
           onClick={() => onClose("archive")}
@@ -69,13 +78,17 @@ export default function EmailDetail({ email, onClose, onScrollDepth }: Props) {
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-5">
         <div className="max-w-2xl">
           <div className="flex items-center gap-2 mb-4">
-            <span className="text-xs font-bold tracking-widest uppercase" style={{ color: TYPE_COLORS[email.type] }}>
+            <span
+              className="text-xs font-bold tracking-widest uppercase"
+              style={{ color }}
+            >
               {email.type}
             </span>
-            <span className="text-xs text-[#9ca3af]">· {email.from} &lt;{email.fromEmail}&gt;</span>
+            <span className="text-xs text-[#9ca3af]">
+              · {new Date(email.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+            </span>
           </div>
 
-          {/* AI Summary */}
           <AnimatePresence>
             {(loadingSummary || summary) && (
               <motion.div
@@ -98,7 +111,7 @@ export default function EmailDetail({ email, onClose, onScrollDepth }: Props) {
                 {loadingSummary ? (
                   <div className="flex items-center gap-2">
                     <div className="flex gap-1">
-                      {[0,1,2].map(i => (
+                      {[0, 1, 2].map((i) => (
                         <motion.span
                           key={i}
                           className="w-1.5 h-1.5 rounded-full bg-[#16a34a]/40"
@@ -116,14 +129,9 @@ export default function EmailDetail({ email, onClose, onScrollDepth }: Props) {
             )}
           </AnimatePresence>
 
-          {/* Full body — always show if not summarized, or if showFull toggled */}
           <AnimatePresence>
-            {(!summary || showFull || email.type === "urgent") && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                className="space-y-0"
-              >
+            {(!summary || showFull || email.type === "urgent" || email.type === "oneliner") && (
+              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
                 {email.body.split("\n").map((line, i) =>
                   line.trim() === "" ? (
                     <div key={i} className="h-3" />

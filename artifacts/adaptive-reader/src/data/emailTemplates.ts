@@ -1,4 +1,4 @@
-export type EmailType = "urgent" | "newsletter" | "thread" | "promo" | "notification";
+export type EmailType = "urgent" | "newsletter" | "thread" | "promo" | "oneliner";
 
 export interface Email {
   id: string;
@@ -11,10 +11,12 @@ export interface Email {
   timestamp: Date;
   isRead: boolean;
   isArchived: boolean;
+  isNew?: boolean;
 }
 
-let counter = 100;
-function uid() { return String(++counter); }
+function uid() {
+  return `e_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
 
 const urgentTemplates = [
   {
@@ -148,7 +150,7 @@ SOMETHING BEAUTIFUL
 A composer who writes music for specific buildings. The pieces are designed to interact with the acoustics of the space. There's a piece for a concrete car park in Berlin that's genuinely moving.
 
 QUOTE
-"The goal of design is not to make things look nice. It's to make things work better." — Anonymous
+"The goal of design is not to make things look nice. It's to make things work better."
 
 Until next week.`,
   },
@@ -263,13 +265,52 @@ Vercel`,
   },
 ];
 
+const onelinerTemplates = [
+  {
+    from: "Tom Liu", fromEmail: "tom@work.com",
+    subject: "Re: Standup notes",
+    preview: "Sounds good, thanks for sending these over.",
+    body: "Sounds good, thanks for sending these over.",
+  },
+  {
+    from: "Marcus Webb", fromEmail: "marcus@work.com",
+    subject: "Re: Lunch on Thursday?",
+    preview: "Works for me. See you at 12:30.",
+    body: "Works for me. See you at 12:30.",
+  },
+  {
+    from: "Priya Nair", fromEmail: "priya@work.com",
+    subject: "Re: PR review",
+    preview: "LGTM, approved and merged.",
+    body: "LGTM, approved and merged.",
+  },
+  {
+    from: "GitHub", fromEmail: "noreply@github.com",
+    subject: "Your PR was merged",
+    preview: "feature/user-profiles was merged into main by tom.",
+    body: "feature/user-profiles was merged into main by tom.",
+  },
+  {
+    from: "Alex Kim", fromEmail: "alex@work.com",
+    subject: "Re: Friday retro",
+    preview: "Can't make it — I'll async in the doc after.",
+    body: "Can't make it — I'll async in the doc after.",
+  },
+  {
+    from: "Sarah Chen", fromEmail: "sarah@work.com",
+    subject: "Re: Invoice",
+    preview: "Got it, passing to finance now.",
+    body: "Got it, passing to finance now.",
+  },
+];
+
 function randomFrom<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
 export function generateEmail(): Email {
-  const types: EmailType[] = ["urgent", "newsletter", "thread", "promo", "notification"];
-  const weights = [0.2, 0.25, 0.2, 0.2, 0.15];
+  const types: EmailType[] = ["urgent", "newsletter", "thread", "promo", "oneliner"];
+  const weights = [0.15, 0.2, 0.2, 0.25, 0.2];
   const rand = Math.random();
   let cumulative = 0;
   let type: EmailType = "promo";
@@ -283,6 +324,7 @@ export function generateEmail(): Email {
     case "urgent": template = randomFrom(urgentTemplates); break;
     case "newsletter": template = randomFrom(newsletterTemplates); break;
     case "thread": template = randomFrom(threadTemplates); break;
+    case "oneliner": template = randomFrom(onelinerTemplates); break;
     default: template = randomFrom(promoTemplates); break;
   }
 
@@ -293,6 +335,7 @@ export function generateEmail(): Email {
     timestamp: new Date(),
     isRead: false,
     isArchived: false,
+    isNew: true,
   };
 }
 
@@ -356,10 +399,31 @@ Marcus`,
     timestamp: new Date(Date.now() - 14400000), isRead: false, isArchived: false,
   },
   {
-    id: "7", from: "Vercel", fromEmail: "notifications@vercel.com", type: "notification",
+    id: "7", from: "Vercel", fromEmail: "notifications@vercel.com", type: "promo",
     subject: "Your deployment succeeded",
     preview: "adaptive-reader was deployed to production. Build time: 34s.",
     body: promoTemplates[2].body,
     timestamp: new Date(Date.now() - 1800000), isRead: true, isArchived: false,
+  },
+  {
+    id: "8", from: "Alex Kim", fromEmail: "alex@work.com", type: "oneliner",
+    subject: "Re: PR review",
+    preview: "LGTM, approved and merged.",
+    body: "LGTM, approved and merged.",
+    timestamp: new Date(Date.now() - 5400000), isRead: false, isArchived: false,
+  },
+  {
+    id: "9", from: "Figma", fromEmail: "no-reply@figma.com", type: "promo",
+    subject: "Your Figma plan renews in 7 days",
+    preview: "Your Professional plan renews on May 8. $15/month. No action needed.",
+    body: promoTemplates[1].body,
+    timestamp: new Date(Date.now() - 18000000), isRead: false, isArchived: false,
+  },
+  {
+    id: "10", from: "Design Team", fromEmail: "design@work.com", type: "thread",
+    subject: "Re: Onboarding flow — round 4 of feedback",
+    preview: "I've incorporated all the feedback from the last round. New Figma link inside.",
+    body: threadTemplates[1].body,
+    timestamp: new Date(Date.now() - 21600000), isRead: false, isArchived: false,
   },
 ];

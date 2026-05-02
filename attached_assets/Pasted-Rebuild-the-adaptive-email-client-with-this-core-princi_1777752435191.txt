@@ -1,0 +1,95 @@
+Rebuild the adaptive email client with this core principle: never hide an email. Every email is always visible and accessible. The adaptation is about presentation and priority, not filtering.
+The fundamental unit of adaptation is the individual email, not the whole UI.
+
+Email presentation states
+Every email in the inbox has one of 4 presentation states, determined by the RL model:
+
+expanded — Full card. Shows sender, subject, 2-line preview, and AI summary if body is long. Takes up full card height.
+collapsed — Single thin row. Just sender + subject + timestamp. A small chevron to expand. Takes minimal space.
+grouped — Multiple emails of the same type (e.g. 3 newsletters, 5 promos) are visually bundled into one row that says "3 newsletters · tap to expand". Expanding reveals all of them individually.
+summarised — Shows a 1-sentence AI-generated summary inline in the card instead of the preview. A "read full email" toggle always visible below it.
+
+Crucially:
+
+Collapsed emails are never invisible — they are a visible thin row in the list
+Grouped emails show the count badge so the user always knows what's bundled
+Every state has an "undo" micro-action — a small grey label saying e.g. "auto-collapsed · undo" on hover
+There is always a "show everything expanded" toggle in the top right for when the user wants full control back
+
+
+The RL scoring system
+Maintain a UserProfile object that updates after every email interaction:
+UserProfile {
+  typePreferences: {
+    urgent: 'expanded',         // default, learns from behaviour
+    newsletter: 'summarised',   // default, learns from behaviour
+    promo: 'grouped',           // default, learns from behaviour
+    thread: 'expanded',         // default, learns from behaviour
+    oneliner: 'collapsed'       // default, learns from behaviour
+  },
+  senderPreferences: {},        // learns per sender over time
+  behaviourHistory: [],         // last 20 interactions stored
+  scores: {
+    scannerScore: 50,           // 0-100, increases when user skims fast
+    depthScore: 50,             // 0-100, increases when user reads fully
+    overwhelmScore: 0,          // 0-100, increases when many unread pile up
+    urgencyBias: 50             // 0-100, increases when urgent opened first
+  }
+}
+Learning rules — update typePreferences after every interaction:
+
+User opens email fully + spends 10s+ reading → bump that email's type toward expanded
+User opens email + closes within 2s → bump that email's type toward collapsed
+User opens email + scrolls less than 30% → bump that email's type toward summarised
+User archives 3+ emails of same type without opening → bump that type toward grouped
+User manually expands a collapsed email → note this, reduce collapsing of that sender/type
+User clicks "undo" on an auto-state → immediately revert AND reduce confidence for that rule
+
+The preferences update gradually (not instantly) — weight new evidence at 20% so it takes ~5 interactions to fully shift a preference. This prevents jitter.
+
+Fake email stream
+Generate a new fake email every 20 seconds. Rotate through these types:
+
+urgent: short, from a boss/colleague, action required
+newsletter: medium length, informational
+promo: short, discount/offer
+thread: long, multi-person back and forth
+oneliner: very short reply or acknowledgement
+
+Each email: { id, subject, sender, senderEmail, type, body, timestamp, isRead: false }
+When a new email arrives, the system immediately assigns it a presentation state based on the current typePreferences for its type. Show a subtle "new" pulse animation on arrival.
+
+AI summaries
+Call the Claude API (claude-sonnet-4-20250514) to generate summaries. Only call it for emails in summarised or expanded state where body length > 200 chars. Generate a single sentence: what this email is, and what (if anything) it wants from the user. Show it in a soft highlighted box at the top of the card. Always show a "read full email ↓" toggle beneath it.
+
+The ordering logic
+Emails are never removed from the list. But they are reordered:
+
+urgent always floats to top regardless of arrival time
+grouped clusters sit at the bottom of the list as a tidy stack
+Within each section, newest first
+
+This means the user always sees: urgent → normal → grouped clusters. Like an inbox that pre-sorted itself.
+
+Visual design
+
+Clean dark sidebar (folder list: Inbox, Sent, Archived)
+White content area, email list takes 40% width, open email takes 60%
+Collapsed rows: 40px height, light grey background, subtle left border colour-coded by type
+Expanded cards: 90px+ height, white, soft border
+Grouped rows: slightly indented, shows avatar stack of senders
+Smooth height animations when state changes (CSS transition on max-height)
+Top right: a small "show all expanded" toggle button
+
+
+Live learning panel (bottom right corner, collapsible)
+Show:
+
+Current scores (scannerScore, depthScore, overwhelmScore, urgencyBias) as small progress bars
+Current typePreferences as a small table
+Last action taken by the RL model e.g. "auto-collapsed newsletter from Medium · based on 4 quick archives"
+A reset button to wipe learning and start fresh
+
+
+Tech:
+React + useState/useEffect. Claude API for summaries only. All RL logic is pure JS in a useAdaptiveProfile custom hook. 

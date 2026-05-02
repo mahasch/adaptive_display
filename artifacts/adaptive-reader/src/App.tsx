@@ -1,140 +1,215 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AnimatePresence } from "framer-motion";
+import { useCallback, useRef, useState } from "react";
 import { useEmailStream } from "@/hooks/useEmailStream";
-import { useProfileScores } from "@/hooks/useProfileScores";
-import { useAdaptiveMode } from "@/hooks/useAdaptiveMode";
-import type { AdaptiveMode } from "@/hooks/useAdaptiveMode";
+import { useAdaptiveProfile } from "@/hooks/useAdaptiveProfile";
 import type { Email } from "@/data/emailTemplates";
-import ScannerLayout from "@/components/layouts/ScannerLayout";
-import ReaderLayout from "@/components/layouts/ReaderLayout";
-import TriageLayout from "@/components/layouts/TriageLayout";
-import FocusLayout from "@/components/layouts/FocusLayout";
+import EmailList from "@/components/EmailList";
 import EmailDetail from "@/components/EmailDetail";
-import ModeBadge from "@/components/ModeBadge";
-import DebugPanel from "@/components/DebugPanel";
+import LearningPanel from "@/components/LearningPanel";
 
-const MODE_BG: Record<AdaptiveMode, string> = {
-  scanner: "#0f0f13",
-  reader: "#fafafa",
-  triage: "#f4f5f7",
-  focus: "#fafafa",
+type Folder = "inbox" | "sent" | "archived";
+
+const FOLDER_ICONS: Record<Folder, string> = {
+  inbox: "M",
+  sent: "→",
+  archived: "⌁",
 };
 
 export default function App() {
-  const { emails, markRead, archiveEmail } = useEmailStream();
-  const { scores, recordInteraction } = useProfileScores();
-  const mode = useAdaptiveMode(scores);
-  const prevMode = useRef<AdaptiveMode | null>(null);
+  const { emails, archivedEmails, markRead, archiveEmail } = useEmailStream();
+  const {
+    profile,
+    emailOverrides,
+    getEmailState,
+    recordInteraction,
+    undoAutoState,
+    resetProfile,
+    showAllExpanded,
+    setShowAllExpanded,
+  } = useAdaptiveProfile();
 
   const [selectedEmail, setSelectedEmail] = useState<Email | null>(null);
+  const [folder, setFolder] = useState<Folder>("inbox");
   const openedAt = useRef<number | null>(null);
   const scrollDepth = useRef(0);
 
-  // Track mode changes for badge
-  const [prevModeState, setPrevModeState] = useState<AdaptiveMode | null>(null);
-  useEffect(() => {
-    if (prevMode.current !== mode) {
-      setPrevModeState(prevMode.current);
-      prevMode.current = mode;
-    }
-  }, [mode]);
+  const visibleEmails = folder === "archived" ? archivedEmails : emails;
+  const unreadCount = emails.filter((e) => !e.isRead).length;
 
-  const handleSelect = useCallback((email: Email) => {
-    // Record leaving previous email
-    if (selectedEmail && openedAt.current) {
-      const timeSpentMs = Date.now() - openedAt.current;
-      recordInteraction({
-        timeSpentMs,
-        scrollDepth: scrollDepth.current,
-        emailType: selectedEmail.type,
-        wasArchived: false,
-        unreadCount: emails.filter((e) => !e.isRead).length,
-      });
-    }
-    setSelectedEmail(email);
-    markRead(email.id);
-    openedAt.current = Date.now();
-    scrollDepth.current = 0;
-  }, [selectedEmail, emails, markRead, recordInteraction]);
+  const handleSelect = useCallback(
+    (email: Email) => {
+      if (selectedEmail && openedAt.current) {
+        const timeSpentMs = Date.now() - openedAt.current;
+        const depth = scrollDepth.current;
+        let action: "open-close-fast" | "read-deep" | "skim" = "skim";
+        if (timeSpentMs < 2000) action = "open-close-fast";
+        else if (timeSpentMs >= 10000 && depth > 45) action = "read-deep";
+        else if (depth < 30) action = "skim";
+        else action = "read-deep";
 
-  const handleClose = useCallback((action?: "archive") => {
-    if (!selectedEmail || !openedAt.current) {
+        recordInteraction({
+          emailId: selectedEmail.id,
+          emailType: selectedEmail.type,
+          senderEmail: selectedEmail.fromEmail,
+          action,
+          timeSpentMs,
+          scrollDepth: depth,
+          unreadCount: emails.filter((e) => !e.isRead).length,
+        });
+      }
+      setSelectedEmail(email);
+      markRead(email.id);
+      openedAt.current = Date.now();
+      scrollDepth.current = 0;
+    },
+    [selectedEmail, emails, markRead, recordInteraction]
+  );
+
+  const handleClose = useCallback(
+    (action?: "archive") => {
+      if (selectedEmail && openedAt.current) {
+        const timeSpentMs = Date.now() - openedAt.current;
+        const depth = scrollDepth.current;
+        let interactionAction: "open-close-fast" | "read-deep" | "skim" = "skim";
+        if (timeSpentMs < 2000) interactionAction = "open-close-fast";
+        else if (timeSpentMs >= 10000 && depth > 45) interactionAction = "read-deep";
+        else if (depth < 30) interactionAction = "skim";
+        else interactionAction = "read-deep";
+
+        if (action === "archive") archiveEmail(selectedEmail.id);
+
+        recordInteraction({
+          emailId: selectedEmail.id,
+          emailType: selectedEmail.type,
+          senderEmail: selectedEmail.fromEmail,
+          action: interactionAction,
+          timeSpentMs,
+          scrollDepth: depth,
+          unreadCount: emails.filter((e) => !e.isRead).length,
+        });
+      }
       setSelectedEmail(null);
-      return;
-    }
-    const timeSpentMs = Date.now() - openedAt.current;
-    if (action === "archive") {
-      archiveEmail(selectedEmail.id);
-    }
-    recordInteraction({
-      timeSpentMs,
-      scrollDepth: scrollDepth.current,
-      emailType: selectedEmail.type,
-      wasArchived: action === "archive",
-      unreadCount: emails.filter((e) => !e.isRead).length,
-    });
-    setSelectedEmail(null);
-    openedAt.current = null;
-    scrollDepth.current = 0;
-  }, [selectedEmail, emails, archiveEmail, recordInteraction]);
+      openedAt.current = null;
+      scrollDepth.current = 0;
+    },
+    [selectedEmail, emails, archiveEmail, recordInteraction]
+  );
 
-  const handleArchiveFromList = useCallback((id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (selectedEmail?.id === id) setSelectedEmail(null);
-    archiveEmail(id);
-    recordInteraction({
-      timeSpentMs: 800,
-      scrollDepth: 0,
-      emailType: emails.find((em) => em.id === id)?.type ?? "notification",
-      wasArchived: true,
-      unreadCount: emails.filter((em) => !em.isRead).length,
-    });
-  }, [selectedEmail, emails, archiveEmail, recordInteraction]);
+  const handleArchiveFromList = useCallback(
+    (id: string, e: React.MouseEvent) => {
+      e.stopPropagation();
+      const email = emails.find((em) => em.id === id);
+      if (!email) return;
+      if (selectedEmail?.id === id) setSelectedEmail(null);
+      archiveEmail(id);
+      recordInteraction({
+        emailId: id,
+        emailType: email.type,
+        senderEmail: email.fromEmail,
+        action: "archive-unread",
+        unreadCount: emails.filter((em) => !em.isRead).length,
+      });
+    },
+    [selectedEmail, emails, archiveEmail, recordInteraction]
+  );
+
+  const handleManualExpand = useCallback(
+    (emailId: string) => {
+      const email = emails.find((e) => e.id === emailId);
+      if (!email) return;
+      recordInteraction({
+        emailId,
+        emailType: email.type,
+        senderEmail: email.fromEmail,
+        action: "manual-expand",
+      });
+    },
+    [emails, recordInteraction]
+  );
 
   const handleScrollDepth = useCallback((pct: number) => {
     scrollDepth.current = Math.max(scrollDepth.current, pct);
   }, []);
 
-  const listProps = {
-    emails,
-    selectedId: selectedEmail?.id ?? null,
-    onSelect: handleSelect,
-    onArchive: handleArchiveFromList,
-  };
-
   return (
-    <div className="h-screen flex flex-col overflow-hidden font-sans transition-colors duration-500"
-      style={{ backgroundColor: MODE_BG[mode] }}>
+    <div className="h-screen flex flex-col overflow-hidden font-sans bg-[#fafafa]">
       {/* Top bar */}
-      <div className={`flex-shrink-0 flex items-center gap-3 px-4 py-2.5 border-b transition-colors duration-500 ${
-        mode === "scanner" ? "bg-[#0f0f13] border-white/8" : "bg-white border-[#e5e7eb]"
-      }`}>
-        <span className={`text-sm font-semibold ${mode === "scanner" ? "text-white/90" : "text-[#111]"}`}>
-          Adaptive Mail
-        </span>
+      <div className="flex-shrink-0 flex items-center gap-3 px-4 py-2.5 border-b border-[#e5e7eb] bg-white">
+        <span className="text-sm font-semibold text-[#111]">Adaptive Mail</span>
         <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#eff6ff] text-[#3b82f6] border border-[#bfdbfe]">
           beta
         </span>
-        <span className={`ml-auto text-xs hidden sm:block ${mode === "scanner" ? "text-white/25" : "text-[#9ca3af]"}`}>
-          Watches how you read · {emails.filter(e => !e.isRead).length} unread
+        <span className="ml-auto text-xs text-[#9ca3af] hidden sm:block">
+          Watches how you read
         </span>
+        <button
+          onClick={() => setShowAllExpanded(!showAllExpanded)}
+          className={`flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-lg border transition-colors ${
+            showAllExpanded
+              ? "bg-[#111] text-white border-[#111]"
+              : "bg-white text-[#6b7280] border-[#e5e7eb] hover:border-[#d1d5db]"
+          }`}
+        >
+          {showAllExpanded ? "✓ " : ""}show all expanded
+        </button>
       </div>
 
-      {/* Main two-panel layout */}
+      {/* Main layout */}
       <div className="flex-1 flex overflow-hidden min-h-0">
-        {/* Left: inbox list */}
-        <div className={`flex flex-col overflow-hidden transition-all duration-500 ${
-          selectedEmail ? "hidden sm:flex sm:w-72 md:w-80 lg:w-96" : "flex w-full sm:w-72 md:w-80 lg:w-96"
-        } border-r ${mode === "scanner" ? "border-white/8" : "border-[#e5e7eb]"}`}>
-          <AnimatePresence mode="wait">
-            {mode === "scanner" && <ScannerLayout key="scanner" {...listProps} />}
-            {mode === "reader" && <ReaderLayout key="reader" {...listProps} />}
-            {mode === "triage" && <TriageLayout key="triage" {...listProps} />}
-            {mode === "focus" && <FocusLayout key="focus" {...listProps} />}
-          </AnimatePresence>
+        {/* Dark sidebar */}
+        <div className="w-44 flex-shrink-0 bg-[#111827] flex flex-col py-4 px-2 gap-0.5">
+          <div className="px-2 mb-3">
+            <p className="text-[10px] font-bold text-[#6b7280] uppercase tracking-wider">Mail</p>
+          </div>
+          {(["inbox", "archived"] as Folder[]).map((f) => (
+            <button
+              key={f}
+              onClick={() => { setFolder(f); setSelectedEmail(null); }}
+              className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors ${
+                folder === f
+                  ? "bg-white/10 text-white"
+                  : "text-[#9ca3af] hover:text-white hover:bg-white/5"
+              }`}
+            >
+              <span className="text-[13px] w-4 text-center leading-none">
+                {f === "inbox" ? "✉" : "⌁"}
+              </span>
+              <span className="text-[12px] font-medium capitalize">{f}</span>
+              {f === "inbox" && unreadCount > 0 && (
+                <span className="ml-auto text-[10px] font-bold bg-[#3b82f6] text-white rounded-full px-1.5 py-0.5 leading-none">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+          ))}
+
+          {/* Bottom of sidebar */}
+          <div className="mt-auto px-2">
+            <div className="h-px bg-white/5 mb-3" />
+            <p className="text-[10px] text-[#4b5563] leading-snug">
+              UI adapts to how you read
+            </p>
+          </div>
         </div>
 
-        {/* Right: email detail */}
+        {/* Email list — 40% of remaining space */}
+        <div
+          className={`flex flex-col overflow-hidden border-r border-[#e5e7eb] bg-white transition-all ${
+            selectedEmail ? "hidden sm:flex sm:w-2/5" : "flex w-full sm:w-2/5"
+          }`}
+        >
+          <EmailList
+            emails={visibleEmails}
+            selectedId={selectedEmail?.id ?? null}
+            emailOverrides={emailOverrides}
+            getEmailState={getEmailState}
+            onSelect={handleSelect}
+            onArchive={handleArchiveFromList}
+            onUndo={undoAutoState}
+            onManualExpand={handleManualExpand}
+          />
+        </div>
+
+        {/* Email detail — 60% of remaining space */}
         <div className={`flex-1 overflow-hidden ${selectedEmail ? "block" : "hidden sm:block"}`}>
           {selectedEmail ? (
             <EmailDetail
@@ -144,23 +219,18 @@ export default function App() {
               onScrollDepth={handleScrollDepth}
             />
           ) : (
-            <div className={`h-full flex items-center justify-center ${mode === "scanner" ? "bg-[#0f0f13]" : "bg-[#fafafa]"}`}>
+            <div className="h-full flex items-center justify-center bg-[#fafafa]">
               <div className="text-center">
-                <p className="text-3xl mb-3">✉</p>
-                <p className={`text-sm ${mode === "scanner" ? "text-white/30" : "text-[#9ca3af]"}`}>
-                  Select an email
-                </p>
-                <p className={`text-xs mt-1 ${mode === "scanner" ? "text-white/15" : "text-[#d1d5db]"}`}>
-                  The UI adapts to how you read
-                </p>
+                <p className="text-4xl mb-3 text-[#e5e7eb]">✉</p>
+                <p className="text-sm text-[#9ca3af]">Select an email</p>
+                <p className="text-xs mt-1 text-[#d1d5db]">The UI adapts to how you read</p>
               </div>
             </div>
           )}
         </div>
       </div>
 
-      <ModeBadge mode={mode} scores={scores} prevMode={prevModeState} />
-      <DebugPanel scores={scores} mode={mode} />
+      <LearningPanel profile={profile} onReset={resetProfile} />
     </div>
   );
 }
