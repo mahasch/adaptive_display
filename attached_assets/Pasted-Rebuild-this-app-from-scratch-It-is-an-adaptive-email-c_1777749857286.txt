@@ -1,0 +1,36 @@
+Rebuild this app from scratch. It is an adaptive email client that changes its UI in real time based on how the user reads emails. Here is exactly what it needs to do:
+1. Fake email stream
+Generate a continuous stream of fake incoming emails every 15–30 seconds. Mix types: newsletters, urgent work emails, long threads, one-liners, promotional emails. Each email has a subject, sender, preview, full body, and a type tag (urgent / newsletter / thread / promo).
+2. Behaviour tracking (silent, no prompts)
+Track these signals continuously:
+
+Time spent reading each email (ms)
+Whether they open the full email or just skim the preview
+How far they scroll in a long email
+How fast they're clicking/tapping through emails
+Whether they delete/archive quickly or sit on emails
+
+3. A real RL-style scoring system
+Maintain a live user profile object with scores that update after every email interaction:
+
+scannerScore (0–100) — high if they skim fast
+depthScore (0–100) — high if they read fully and scroll
+urgencyBias (0–100) — high if they open urgent emails first
+overwhelmScore (0–100) — high if many unread emails are piling up
+
+4. The UI must visibly and dramatically change based on these scores. Here are the exact modes:
+
+Scanner mode (scannerScore > 60): Collapse all emails to single-line subject only. No previews. Dense list. Fast.
+Reader mode (depthScore > 60): Show full preview cards with estimated read time. Spacious. Clean.
+Triage mode (overwhelmScore > 60): Auto-sort inbox into 3 buckets — "Handle now", "Read later", "Ignore". Show as columns.
+Summary mode (any newsletter or thread opened slowly): Automatically show an AI-generated 2-sentence summary instead of the full body. Add a "read full" toggle.
+Focus mode (urgencyBias > 70): Hide everything except emails tagged urgent. Grey out the rest.
+
+The transitions between modes must be animated and obvious. Show a small floating badge in the corner that says what mode it's in and why — e.g. "Switched to Scanner mode — you've been reading fast". This badge disappears after 4 seconds.
+5. The AI summary
+When an email is opened in reader mode or summary mode, call the Claude API to generate a 2-sentence summary of the email body. Show it at the top of the email in a highlighted box with a label "AI summary". Keep a toggle to show full email below it.
+6. Visual design
+Clean, modern email client look. Dark sidebar, white content area. The mode changes should feel like the whole layout is reshaping — not just a colour change. Scanner mode = tight rows. Reader mode = cards with padding. Triage mode = kanban columns. These are genuinely different layouts, not tweaks.
+7. A live debug panel (small, bottom right corner)
+Show the current scores updating in real time: scannerScore, depthScore, urgencyBias, overwhelmScore, and current mode. This is so the demo is legible — you can watch the scores change and see the UI respond.
+Use React. Use the Claude API (claude-sonnet-4-20250514) for summaries only. Everything else is pure JS logic. No backend needed. Keep all state in React useState.
