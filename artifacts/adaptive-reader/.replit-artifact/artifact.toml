@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Adaptive Reader"
+version = "1.0.0"
+id = "artifacts/adaptive-reader"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 23071
+
+[services.development]
+run = "pnpm --filter @workspace/adaptive-reader run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/adaptive-reader", "run", "build" ]
+publicDir = "artifacts/adaptive-reader/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "23071"
+BASE_PATH = "/"
