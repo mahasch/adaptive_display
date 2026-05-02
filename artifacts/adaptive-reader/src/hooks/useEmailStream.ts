@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { generateEmail, initialEmails, type Email } from "@/data/emailTemplates";
 
-const INTERVAL = 20000;
+const MIN_INTERVAL = 15_000;
+const MAX_INTERVAL = 25_000;
 
 export function useEmailStream() {
   const [emails, setEmails] = useState<Email[]>(initialEmails);
@@ -13,6 +14,7 @@ export function useEmailStream() {
     mountedRef.current = true;
 
     const scheduleNext = () => {
+      const delay = MIN_INTERVAL + Math.random() * (MAX_INTERVAL - MIN_INTERVAL);
       timerRef.current = setTimeout(() => {
         const newEmail = generateEmail();
         setEmails((prev) => [newEmail, ...prev]);
@@ -22,7 +24,7 @@ export function useEmailStream() {
           );
         }, 4000);
         scheduleNext();
-      }, INTERVAL);
+      }, delay);
     };
 
     scheduleNext();
@@ -42,5 +44,5 @@ export function useEmailStream() {
   const activeEmails = emails.filter((e) => !e.isArchived);
   const archivedEmails = emails.filter((e) => e.isArchived);
 
-  return { emails: activeEmails, archivedEmails, allEmails: emails, markRead, archiveEmail };
+  return { emails: activeEmails, archivedEmails, markRead, archiveEmail };
 }

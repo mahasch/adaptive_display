@@ -1,227 +1,328 @@
-import { useCallback, useState } from "react";
-import type { Email, EmailType } from "@/data/emailTemplates";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Email } from "@/data/emailTemplates";
 
-export type PresentationState = "expanded" | "collapsed" | "grouped" | "summarised";
+export type Zone = 1 | 2 | 3;
 
-interface TypePreference {
-  state: PresentationState;
-  confidence: number;
+export interface SenderProfile {
+  email: string;
+  name: string;
+  zone: Zone;
+  confidence: number; // 0–1
+  manualOverride: boolean; // user undid twice → stop auto-assigning
+  undoCount: number;
+
+  // Stats
+  totalSeen: number;
+  openCount: number;
+  openRate: number;
+  archiveWithoutOpenCount: number;
+  archiveWithoutOpen: number;
+  replyCount: number;
+  replyRate: number;
+  totalTimeToOpenMs: number;  // sum, divide by openCount
+  avgTimeToOpenMs: number;
+  totalReadDurationMs: number; // sum, divide by openCount
+  avgReadDurationMs: number;
+
+  // Internal
+  interactionsSinceLastCalc: number;
+  lastZoneChange: { fromZone: Zone; timestamp: number } | null;
+  prevZone: Zone | null;
 }
 
-export interface UserProfile {
-  typePreferences: Record<EmailType, TypePreference>;
-  senderPreferences: Record<string, PresentationState>;
-  behaviourHistory: Array<{
-    timestamp: number;
-    emailType: EmailType;
-    action: string;
-    resultedIn: PresentationState;
-  }>;
-  scores: {
-    scannerScore: number;
-    depthScore: number;
-    overwhelmScore: number;
-    urgencyBias: number;
-  };
-  lastAction: string | null;
+export interface PatternProfile {
+  sessionStartTime: number;
+  archivesSoFar: number;
+  opensSoFar: number;
+  sessionLength: "quick" | "deep" | "unknown";
+  dominantPersona: "worker" | "researcher" | "casual" | "overwhelmed" | "unknown";
 }
 
 export interface RecordInteractionParams {
-  emailId: string;
-  emailType: EmailType;
-  senderEmail: string;
-  action: "open-close-fast" | "read-deep" | "skim" | "archive-unread" | "manual-expand";
-  timeSpentMs?: number;
-  scrollDepth?: number;
-  unreadCount?: number;
+  email: Email;
+  action: "opened" | "archived-unread" | "replied" | "closed";
+  timeToOpenMs?: number;   // time from email arrival to open
+  readDurationMs?: number; // how long they had it open
 }
 
-const DEFAULT_PROFILE: UserProfile = {
-  typePreferences: {
-    urgent:     { state: "expanded",   confidence: 0.8 },
-    newsletter: { state: "summarised", confidence: 0.7 },
-    promo:      { state: "grouped",    confidence: 0.8 },
-    thread:     { state: "expanded",   confidence: 0.7 },
-    oneliner:   { state: "collapsed",  confidence: 0.8 },
+// ── Seeded initial profiles (makes the demo interesting from launch) ────────
+const SEEDED_PROFILES: Record<string, Omit<SenderProfile, "lastZoneChange" | "prevZone">> = {
+  "priya@work.com": {
+    email: "priya@work.com", name: "Priya Nair",
+    zone: 1, confidence: 0.72, manualOverride: false, undoCount: 0,
+    totalSeen: 8, openCount: 7, openRate: 0.875,
+    archiveWithoutOpenCount: 1, archiveWithoutOpen: 0.125,
+    replyCount: 2, replyRate: 0.25,
+    totalTimeToOpenMs: 420_000, avgTimeToOpenMs: 60_000,
+    totalReadDurationMs: 56_000, avgReadDurationMs: 8_000,
+    interactionsSinceLastCalc: 0,
   },
-  senderPreferences: {},
-  behaviourHistory: [],
-  scores: {
-    scannerScore: 28,
-    depthScore: 32,
-    overwhelmScore: 15,
-    urgencyBias: 25,
+  "mum@gmail.com": {
+    email: "mum@gmail.com", name: "Mum",
+    zone: 1, confidence: 0.65, manualOverride: false, undoCount: 0,
+    totalSeen: 5, openCount: 5, openRate: 1.0,
+    archiveWithoutOpenCount: 0, archiveWithoutOpen: 0,
+    replyCount: 2, replyRate: 0.4,
+    totalTimeToOpenMs: 900_000, avgTimeToOpenMs: 180_000,
+    totalReadDurationMs: 90_000, avgReadDurationMs: 18_000,
+    interactionsSinceLastCalc: 0,
   },
-  lastAction: null,
+  "tom@work.com": {
+    email: "tom@work.com", name: "Tom Lee",
+    zone: 2, confidence: 0.55, manualOverride: false, undoCount: 0,
+    totalSeen: 6, openCount: 4, openRate: 0.67,
+    archiveWithoutOpenCount: 1, archiveWithoutOpen: 0.17,
+    replyCount: 1, replyRate: 0.17,
+    totalTimeToOpenMs: 1_440_000, avgTimeToOpenMs: 360_000,
+    totalReadDurationMs: 48_000, avgReadDurationMs: 12_000,
+    interactionsSinceLastCalc: 0,
+  },
+  "sarah@personal.com": {
+    email: "sarah@personal.com", name: "Sarah Park",
+    zone: 2, confidence: 0.50, manualOverride: false, undoCount: 0,
+    totalSeen: 4, openCount: 3, openRate: 0.75,
+    archiveWithoutOpenCount: 0, archiveWithoutOpen: 0,
+    replyCount: 1, replyRate: 0.25,
+    totalTimeToOpenMs: 720_000, avgTimeToOpenMs: 240_000,
+    totalReadDurationMs: 12_000, avgReadDurationMs: 4_000,
+    interactionsSinceLastCalc: 0,
+  },
+  "noreply@medium.com": {
+    email: "noreply@medium.com", name: "Medium Daily Digest",
+    zone: 2, confidence: 0.45, manualOverride: false, undoCount: 0,
+    totalSeen: 6, openCount: 2, openRate: 0.33,
+    archiveWithoutOpenCount: 3, archiveWithoutOpen: 0.5,
+    replyCount: 0, replyRate: 0,
+    totalTimeToOpenMs: 7_200_000, avgTimeToOpenMs: 3_600_000,
+    totalReadDurationMs: 60_000, avgReadDurationMs: 30_000,
+    interactionsSinceLastCalc: 0,
+  },
+  "noreply@github.com": {
+    email: "noreply@github.com", name: "GitHub",
+    zone: 3, confidence: 0.68, manualOverride: false, undoCount: 0,
+    totalSeen: 9, openCount: 2, openRate: 0.22,
+    archiveWithoutOpenCount: 6, archiveWithoutOpen: 0.67,
+    replyCount: 0, replyRate: 0,
+    totalTimeToOpenMs: 5_400_000, avgTimeToOpenMs: 2_700_000,
+    totalReadDurationMs: 8_000, avgReadDurationMs: 4_000,
+    interactionsSinceLastCalc: 0,
+  },
+  "noreply@figma.com": {
+    email: "noreply@figma.com", name: "Figma",
+    zone: 3, confidence: 0.71, manualOverride: false, undoCount: 0,
+    totalSeen: 7, openCount: 1, openRate: 0.14,
+    archiveWithoutOpenCount: 5, archiveWithoutOpen: 0.71,
+    replyCount: 0, replyRate: 0,
+    totalTimeToOpenMs: 3_600_000, avgTimeToOpenMs: 3_600_000,
+    totalReadDurationMs: 4_000, avgReadDurationMs: 4_000,
+    interactionsSinceLastCalc: 0,
+  },
 };
 
-const DEFAULT_ARCHIVES: Record<EmailType, number> = {
-  urgent: 0, newsletter: 0, promo: 0, thread: 0, oneliner: 0,
-};
-
-const TYPE_NAMES: Record<EmailType, string> = {
-  urgent: "urgent",
-  newsletter: "newsletter",
-  thread: "thread",
-  promo: "promo",
-  oneliner: "one-liner",
-};
-
-function clamp(v: number): number {
-  return Math.min(100, Math.max(0, v));
+function buildInitialProfiles(): Record<string, SenderProfile> {
+  const result: Record<string, SenderProfile> = {};
+  for (const [k, v] of Object.entries(SEEDED_PROFILES)) {
+    result[k] = { ...v, lastZoneChange: null, prevZone: null };
+  }
+  return result;
 }
 
-function updatePreference(current: TypePreference, signal: PresentationState): TypePreference {
-  if (current.state === signal) {
-    return { state: current.state, confidence: Math.min(1, current.confidence + 0.2) };
-  }
-  const newConf = current.confidence - 0.2;
-  if (newConf <= 0) {
-    return { state: signal, confidence: 0.2 };
-  }
-  return { state: current.state, confidence: newConf };
+// ── Zone assignment logic ──────────────────────────────────────────────────
+function computeZone(p: SenderProfile): Zone {
+  if (p.totalSeen < 3) return 2; // not enough data
+  if (p.replyRate > 0.3) return 1; // always Act if replies often
+  if (p.archiveWithoutOpen > 0.6 && p.openRate < 0.2) return 3;
+  if (p.openRate > 0.7 && p.avgTimeToOpenMs < 120_000) return 1;
+  return 2;
 }
 
+function inferPersona(profiles: Record<string, SenderProfile>): PatternProfile["dominantPersona"] {
+  const vals = Object.values(profiles);
+  if (vals.length < 3) return "unknown";
+  const avgArchive = vals.reduce((s, p) => s + p.archiveWithoutOpen, 0) / vals.length;
+  const avgOpen = vals.reduce((s, p) => s + p.openRate, 0) / vals.length;
+  if (avgArchive > 0.5) return "overwhelmed";
+  if (avgOpen > 0.7) return "researcher";
+  if (avgOpen < 0.4) return "worker";
+  return "casual";
+}
+
+const CALC_INTERVAL = 3; // recalculate zone every N interactions
+
+// ── Hook ───────────────────────────────────────────────────────────────────
 export function useAdaptiveProfile() {
-  const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
-  const [emailOverrides, setEmailOverrides] = useState<Record<string, PresentationState>>({});
-  const [pendingArchives, setPendingArchives] = useState<Record<EmailType, number>>(DEFAULT_ARCHIVES);
-  const [showAllExpanded, setShowAllExpanded] = useState(false);
+  const [senderProfiles, setSenderProfiles] = useState<Record<string, SenderProfile>>(buildInitialProfiles);
+  const [patternProfile, setPatternProfile] = useState<PatternProfile>({
+    sessionStartTime: Date.now(),
+    archivesSoFar: 0,
+    opensSoFar: 0,
+    sessionLength: "unknown",
+    dominantPersona: "unknown",
+  });
 
-  const getEmailState = useCallback(
-    (email: Email): PresentationState => {
-      if (showAllExpanded) return "expanded";
-      const override = emailOverrides[email.id];
-      if (override !== undefined) return override;
-      const senderPref = profile.senderPreferences[email.fromEmail];
-      if (senderPref !== undefined) return senderPref;
-      return profile.typePreferences[email.type].state;
-    },
-    [showAllExpanded, emailOverrides, profile]
+  // Clear ghost labels after 5s
+  const ghostTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  const clearGhost = useCallback((senderEmail: string) => {
+    setSenderProfiles((prev) => {
+      const p = prev[senderEmail];
+      if (!p) return prev;
+      return { ...prev, [senderEmail]: { ...p, lastZoneChange: null } };
+    });
+  }, []);
+
+  // ── Ensure sender exists ─────────────────────────────────────────────────
+  const ensureSender = useCallback((email: string, name: string): SenderProfile => {
+    return senderProfiles[email] ?? {
+      email, name,
+      zone: 2, confidence: 0.3, manualOverride: false, undoCount: 0,
+      totalSeen: 0, openCount: 0, openRate: 0,
+      archiveWithoutOpenCount: 0, archiveWithoutOpen: 0,
+      replyCount: 0, replyRate: 0,
+      totalTimeToOpenMs: 0, avgTimeToOpenMs: 999_999,
+      totalReadDurationMs: 0, avgReadDurationMs: 0,
+      interactionsSinceLastCalc: 0,
+      lastZoneChange: null, prevZone: null,
+    };
+  }, [senderProfiles]);
+
+  // ── getZone ──────────────────────────────────────────────────────────────
+  const getZone = useCallback(
+    (senderEmail: string): Zone => senderProfiles[senderEmail]?.zone ?? 2,
+    [senderProfiles]
   );
 
+  // ── recordInteraction ────────────────────────────────────────────────────
   const recordInteraction = useCallback((params: RecordInteractionParams) => {
-    const {
-      emailId,
-      emailType,
-      senderEmail,
-      action,
-      timeSpentMs = 0,
-      scrollDepth = 0,
-      unreadCount = 0,
-    } = params;
+    const { email, action, timeToOpenMs, readDurationMs } = params;
+    const senderEmail = email.fromEmail;
+    const senderName = email.from;
 
-    if (action === "archive-unread") {
-      setPendingArchives((prev) => {
-        const newCount = (prev[emailType] ?? 0) + 1;
-        if (newCount >= 3) {
-          setProfile((p) => {
-            const grouped = updatePreference(p.typePreferences[emailType], "grouped");
-            return {
-              ...p,
-              typePreferences: { ...p.typePreferences, [emailType]: grouped },
-              lastAction: `auto-grouped ${TYPE_NAMES[emailType]} · ${newCount} archives without opening`,
-            };
-          });
-          return { ...prev, [emailType]: 0 };
+    setSenderProfiles((prev) => {
+      const p: SenderProfile = prev[senderEmail] ?? {
+        email: senderEmail, name: senderName,
+        zone: 2, confidence: 0.3, manualOverride: false, undoCount: 0,
+        totalSeen: 0, openCount: 0, openRate: 0,
+        archiveWithoutOpenCount: 0, archiveWithoutOpen: 0,
+        replyCount: 0, replyRate: 0,
+        totalTimeToOpenMs: 0, avgTimeToOpenMs: 999_999,
+        totalReadDurationMs: 0, avgReadDurationMs: 0,
+        interactionsSinceLastCalc: 0,
+        lastZoneChange: null, prevZone: null,
+      };
+
+      let updated = { ...p };
+      updated.totalSeen += 1;
+      updated.interactionsSinceLastCalc += 1;
+
+      if (action === "opened") {
+        updated.openCount += 1;
+        if (timeToOpenMs !== undefined) {
+          updated.totalTimeToOpenMs += timeToOpenMs;
+          updated.avgTimeToOpenMs = updated.totalTimeToOpenMs / updated.openCount;
         }
-        return { ...prev, [emailType]: newCount };
-      });
-      return;
-    }
-
-    if (action === "manual-expand") {
-      setEmailOverrides((prev) => ({ ...prev, [emailId]: "expanded" }));
-      setProfile((prev) => {
-        const updated = updatePreference(prev.typePreferences[emailType], "expanded");
-        return {
-          ...prev,
-          typePreferences: { ...prev.typePreferences, [emailType]: updated },
-          senderPreferences: { ...prev.senderPreferences, [senderEmail]: "expanded" },
-          lastAction: `noted: manually expanded ${TYPE_NAMES[emailType]} from ${senderEmail}`,
-          behaviourHistory: [
-            { timestamp: Date.now(), emailType, action, resultedIn: "expanded" },
-            ...prev.behaviourHistory.slice(0, 19),
-          ],
-        };
-      });
-      return;
-    }
-
-    setProfile((prev) => {
-      const typePref = prev.typePreferences[emailType];
-      let signal: PresentationState | null = null;
-      let lastAction = prev.lastAction;
-      const newScores = { ...prev.scores };
-
-      if (action === "open-close-fast") {
-        signal = "collapsed";
-        newScores.scannerScore = clamp(newScores.scannerScore + 12);
-        newScores.depthScore = clamp(newScores.depthScore - 6);
-        lastAction = `auto-collapsed ${TYPE_NAMES[emailType]} · quick close (${Math.round(timeSpentMs / 1000)}s)`;
-      } else if (action === "read-deep") {
-        signal = "expanded";
-        newScores.depthScore = clamp(newScores.depthScore + 14);
-        newScores.scannerScore = clamp(newScores.scannerScore - 8);
-        lastAction = `reinforced expanded for ${TYPE_NAMES[emailType]} · read ${Math.round(timeSpentMs / 1000)}s`;
-      } else if (action === "skim") {
-        signal = "summarised";
-        newScores.scannerScore = clamp(newScores.scannerScore + 5);
-        lastAction = `auto-summarised ${TYPE_NAMES[emailType]} · skim (${Math.round(scrollDepth)}% scroll)`;
+        if (readDurationMs !== undefined) {
+          updated.totalReadDurationMs += readDurationMs;
+          updated.avgReadDurationMs = updated.totalReadDurationMs / updated.openCount;
+        }
+      } else if (action === "archived-unread") {
+        updated.archiveWithoutOpenCount += 1;
+      } else if (action === "replied") {
+        updated.openCount += 1;
+        updated.replyCount += 1;
+        if (readDurationMs !== undefined) {
+          updated.totalReadDurationMs += readDurationMs;
+          updated.avgReadDurationMs = updated.totalReadDurationMs / updated.openCount;
+        }
       }
 
-      if (emailType === "urgent") {
-        newScores.urgencyBias = clamp(newScores.urgencyBias + (timeSpentMs < 5000 ? 10 : 4));
-      } else {
-        newScores.urgencyBias = clamp(newScores.urgencyBias - 2);
+      updated.openRate = updated.totalSeen > 0 ? updated.openCount / updated.totalSeen : 0;
+      updated.archiveWithoutOpen = updated.totalSeen > 0 ? updated.archiveWithoutOpenCount / updated.totalSeen : 0;
+      updated.replyRate = updated.totalSeen > 0 ? updated.replyCount / updated.totalSeen : 0;
+
+      // Zone recalculation every CALC_INTERVAL interactions
+      if (!updated.manualOverride && updated.interactionsSinceLastCalc >= CALC_INTERVAL) {
+        const newZone = computeZone(updated);
+        updated.interactionsSinceLastCalc = 0;
+        if (newZone !== updated.zone) {
+          const fromZone = updated.zone;
+          updated.prevZone = fromZone;
+          updated.zone = newZone;
+          updated.confidence = Math.min(1, updated.confidence + 0.15);
+          updated.lastZoneChange = { fromZone, timestamp: Date.now() };
+
+          // Schedule ghost label removal
+          const existing = ghostTimers.current[senderEmail];
+          if (existing) clearTimeout(existing);
+          ghostTimers.current[senderEmail] = setTimeout(() => {
+            clearGhost(senderEmail);
+          }, 5000);
+        } else {
+          updated.confidence = Math.min(1, updated.confidence + 0.1);
+        }
       }
 
-      if (unreadCount > 20) newScores.overwhelmScore = clamp(newScores.overwhelmScore + 20);
-      else if (unreadCount > 10) newScores.overwhelmScore = clamp(newScores.overwhelmScore + 8);
-      else if (unreadCount < 4) newScores.overwhelmScore = clamp(newScores.overwhelmScore - 8);
+      return { ...prev, [senderEmail]: updated };
+    });
 
-      const newPref = signal ? updatePreference(typePref, signal) : typePref;
+    // Update pattern profile
+    setPatternProfile((prev) => {
+      const a = action === "archived-unread" ? prev.archivesSoFar + 1 : prev.archivesSoFar;
+      const o = action === "opened" || action === "replied" ? prev.opensSoFar + 1 : prev.opensSoFar;
+      const total = a + o;
+      const sessionLength: PatternProfile["sessionLength"] =
+        total < 3 ? "unknown" : a / total > 0.7 ? "quick" : o / total > 0.6 ? "deep" : "unknown";
+      return { ...prev, archivesSoFar: a, opensSoFar: o, sessionLength };
+    });
+  }, [clearGhost]);
 
+  // Update persona periodically
+  useEffect(() => {
+    const persona = inferPersona(senderProfiles);
+    setPatternProfile((prev) => ({ ...prev, dominantPersona: persona }));
+  }, [senderProfiles]);
+
+  // ── undoZoneAssignment ───────────────────────────────────────────────────
+  const undoZoneAssignment = useCallback((senderEmail: string) => {
+    setSenderProfiles((prev) => {
+      const p = prev[senderEmail];
+      if (!p) return prev;
+      const undoCount = p.undoCount + 1;
+      const reverted = p.prevZone ?? 2;
       return {
         ...prev,
-        typePreferences: { ...prev.typePreferences, [emailType]: newPref },
-        behaviourHistory: [
-          { timestamp: Date.now(), emailType, action, resultedIn: newPref.state },
-          ...prev.behaviourHistory.slice(0, 19),
-        ],
-        scores: newScores,
-        lastAction: lastAction,
+        [senderEmail]: {
+          ...p,
+          zone: reverted,
+          prevZone: p.zone,
+          undoCount,
+          manualOverride: undoCount >= 2,
+          confidence: Math.max(0.1, p.confidence - 0.3),
+          lastZoneChange: null,
+          interactionsSinceLastCalc: 0,
+        },
       };
     });
   }, []);
 
-  const undoAutoState = useCallback((emailId: string, emailType: EmailType) => {
-    setEmailOverrides((prev) => ({ ...prev, [emailId]: "expanded" }));
-    setProfile((prev) => {
-      const current = prev.typePreferences[emailType];
-      const updated = { ...current, confidence: Math.max(0, current.confidence - 0.2) };
-      return {
-        ...prev,
-        typePreferences: { ...prev.typePreferences, [emailType]: updated },
-        lastAction: `undid auto-${current.state} for ${TYPE_NAMES[emailType]} · confidence ↓`,
-      };
-    });
-  }, []);
-
+  // ── resetProfile ─────────────────────────────────────────────────────────
   const resetProfile = useCallback(() => {
-    setProfile(DEFAULT_PROFILE);
-    setEmailOverrides({});
-    setPendingArchives(DEFAULT_ARCHIVES);
+    setSenderProfiles(buildInitialProfiles());
+    setPatternProfile({
+      sessionStartTime: Date.now(),
+      archivesSoFar: 0,
+      opensSoFar: 0,
+      sessionLength: "unknown",
+      dominantPersona: "unknown",
+    });
   }, []);
 
   return {
-    profile,
-    emailOverrides,
-    getEmailState,
+    senderProfiles,
+    patternProfile,
+    getZone,
     recordInteraction,
-    undoAutoState,
+    undoZoneAssignment,
     resetProfile,
-    showAllExpanded,
-    setShowAllExpanded,
   };
 }

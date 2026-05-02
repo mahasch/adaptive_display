@@ -1,0 +1,129 @@
+This is the clearest the idea has been. Here's the exact prompt to paste:
+
+
+The core problem to fix: Stop mapping email types (newsletter, thread, etc.) to presentation states. That's a static assumption. A professor reads every thread carefully. A student ignores most threads. A busy worker needs threads summarised. The system must learn what this specific user does with each specific email — not what category it belongs to.
+
+The fundamental model: 3 zones, dynamically earned
+Every email lives in one of 3 zones. But the zones are not assigned by type — they are assigned by learned behaviour. An email earns its zone based on what the user has historically done with similar emails from similar senders.
+
+Zone 1 — Act (left column, always visible): Emails the user historically opens quickly, replies to, or takes action on. No summaries. Full preview. These demand attention.
+Zone 2 — Later (middle column): Emails the user eventually opens but not immediately. Shown with a 1-sentence AI summary so they can decide without opening. Collapsed by default but readable inline.
+Zone 3 — Ignore (right column, or hidden entirely): Emails the user almost never opens, archives without reading, or mass-deletes. Shown as a tiny count badge only — e.g. "14 ignored · tap to see". Not deleted. Not hidden. Just deprioritised visually.
+
+
+The columns are dynamic — not always all 3
+The layout adapts based on what emails are actually present and what the user's profile looks like:
+
+If the user has no "ignore" pattern yet → only show 2 columns (Act + Later)
+If everything is urgent today → single column, full focus mode, no splits
+If it's a weekend/evening and only newsletters arrived → flip to a calm reading layout, Later becomes primary, Act column disappears
+If the user is in a "inbox zero" sprint (archiving fast) → compress all columns, show counts not cards
+
+The column headers are also not hardcoded. They should reflect what's actually in them:
+
+"Act" might become "Reply needed" or "Meeting today" depending on content
+"Later" might become "Reading" or "When you have time"
+"Ignore" might become "Noise" or just a number badge with no header
+
+
+How the RL model learns zones per user — be specific
+Track these signals per email interaction and update a senderProfile and patternProfile:
+senderProfile[senderEmail] = {
+  openRate: 0–1,           // how often user opens this sender's emails
+  avgTimeToOpen: seconds,  // do they open immediately or days later
+  avgReadDuration: ms,     // do they skim or read fully
+  replyRate: 0–1,          // do they ever reply
+  archiveWithoutOpen: 0–1, // do they just swipe away
+  assignedZone: 1|2|3      // current zone assignment, updates over time
+}
+
+patternProfile = {
+  timeOfDay: { morning: behaviours, evening: behaviours },
+  dayOfWeek: { weekday: behaviours, weekend: behaviours },
+  sessionLength: 'quick'|'deep',   // how long is this session so far
+  unreadCount: number,             // pressure signal
+  dominantPersona: 'worker'|'student'|'casual'  // inferred, not asked
+}
+Zone assignment rules (update after every 3 interactions to avoid jitter):
+
+openRate < 0.2 AND archiveWithoutOpen > 0.6 → Zone 3
+openRate > 0.7 AND avgTimeToOpen < 120s → Zone 1
+Everything else → Zone 2
+replyRate > 0.3 → always Zone 1 regardless of other scores
+New sender with no history → Zone 2 by default (neutral, not assumed ignore)
+
+Persona inference (never ask the user — infer silently):
+
+High openRate on threads + newsletters → professor/researcher persona → threads always Zone 1
+High archiveWithoutOpen on everything except 2-3 senders → busy worker persona → Zone 3 is large, Zone 1 is tiny
+Mixed behaviour, low session length, evening usage → casual persona → Later is primary column
+Frequent rapid triage, high unread counts → overwhelmed persona → collapse everything, show counts only
+
+
+Thread emails specifically — fix the hardcoded summarise problem
+Never auto-summarise threads. Instead:
+
+If senderProfile shows user reads this thread sender fully → Zone 1, expanded, no summary
+If user has never opened a thread from this sender → Zone 2, with summary offered but not forced
+If user archives threads from this sender without opening → Zone 3
+
+The summary is always opt-in via a "summarise" button on the card. It is never forced on any email type.
+
+What each zone looks like visually
+Zone 1 (Act):
+
+Full email cards, white background
+Sender avatar, subject in bold, 2-line preview
+Timestamp + a subtle coloured left border (red = very urgent, blue = normal)
+No summary — these are meant to be opened
+
+Zone 2 (Later):
+
+Slightly smaller cards, off-white background
+Subject + sender + AI summary shown inline in grey italic text
+A "summarise" button if no summary yet
+"Mark as done" and "move to Act" actions on hover
+
+Zone 3 (Ignore):
+
+Not individual cards — just a single collapsed row at the bottom or a count badge
+"14 from newsletters · show" — tapping expands a compressed list
+Individual emails in this list are single-line rows only
+"Move to Later" action available per email
+
+
+Undo everything
+Every zone assignment shows a small "moved automatically · undo" ghost label that appears for 5 seconds then fades. Clicking undo moves it back AND tells the RL model to reduce confidence for that rule. After 2 undos on the same pattern, the system stops making that assignment automatically.
+
+Fake email stream for demo
+Generate emails every 15–25 seconds. Rotate senders so the system can build per-sender profiles quickly. Use these senders repeatedly:
+
+Priya (colleague, sends urgent action emails)
+Tom (manager, sends threads and meeting requests)
+Medium Daily Digest (newsletter)
+GitHub (automated notifications)
+Sarah (friend, casual one-liners)
+Figma (product updates, promos)
+Mum (personal, occasional)
+
+After 5 interactions with any sender, their zone assignment should visibly shift.
+
+Live learning panel (bottom right, collapsible)
+Show:
+
+Each known sender + their current zone assignment + confidence %
+Inferred persona (worker / student / casual / overwhelmed)
+Last RL decision made + reason in plain English e.g. "Moved GitHub to Ignore — opened 1 of last 6 emails"
+A "reset learning" button
+
+
+Tech: React, useState/useEffect, custom useAdaptiveProfile hook for all RL logic. Claude API (claude-sonnet-4-20250514) for summaries only, called lazily when user hovers or clicks summarise. No backend. Light mode only.
+
+
+The key fixes vs what it built:
+
+Zones are earned by behaviour, not assigned by email type — threads aren't always summarised, newsletters aren't always ignored
+Columns appear and disappear based on what's actually needed
+Per-sender learning not per-type — your boss's threads vs a stranger's threads are treated completely differently
+Summaries are always opt-in via a button, never forced
+Undo teaches the model — it's not just a UX nicety, it's a training signal

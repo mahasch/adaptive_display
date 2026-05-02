@@ -1,4 +1,4 @@
-export type EmailType = "urgent" | "newsletter" | "thread" | "promo" | "oneliner";
+export type EmailType = "urgent" | "newsletter" | "thread" | "notification" | "personal" | "promo";
 
 export interface Email {
   id: string;
@@ -18,320 +18,358 @@ function uid() {
   return `e_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-const urgentTemplates = [
+// ── Recurring senders ──────────────────────────────────────────────────────
+// Priya: urgent colleague
+const priyaTemplates = [
   {
-    from: "Alex Kim", fromEmail: "alex@work.com",
-    subject: "URGENT: Production API returning 500s",
-    preview: "Just got paged — the /events endpoint is throwing 500s for ~30% of requests. Need eyes on this now.",
-    body: `Just got paged — the /events endpoint is throwing 500s for roughly 30% of requests. Started about 20 minutes ago.
+    subject: "URGENT: Need your call on the Acme proposal",
+    preview: "They're waiting for a decision on the SLA terms. Can you respond before 3 PM?",
+    body: `They're waiting for a decision on the SLA terms — specifically the 99.9% uptime clause.
 
-I've looked at the logs and it seems related to the DB connection pool hitting its limit. Sentry is filling up fast.
+I've reviewed the contract and I think we can commit. But it needs sign-off from you before I send anything back.
 
-Can you take a look? I'm in the middle of something I can't drop but this needs someone on it immediately.
+Can you respond before 3 PM? I'll be on Slack.
 
-Rolling back to the previous deploy didn't fix it, so it's not the recent changes — this might be a traffic spike issue.
-
-— Alex`,
+— Priya`,
   },
   {
-    from: "Marcus Webb", fromEmail: "marcus@work.com",
-    subject: "URGENT: Need your sign-off before 3 PM",
-    preview: "The contract needs one more signature and legal is waiting. Can you review and sign today?",
-    body: `The Stripe contract needs your signature before 3 PM today — legal has been waiting since yesterday.
+    subject: "Quick action needed — deploy window closes at 5",
+    preview: "The CI is green but someone needs to hit approve. Tom is unavailable.",
+    body: `CI is green and the PR has been reviewed. Tom is in back-to-back meetings.
 
-It's the standard MSA, nothing unusual. I've reviewed it already. Just needs your DocuSign.
+Someone with deploy access needs to approve and merge before the 5 PM freeze.
 
-Link: docusign.net/sign/abc123
+PR: github.com/org/repo/pull/482
 
-If you can't get to it, let me know and I'll escalate to Sarah to sign on your behalf.
-
-Marcus`,
+— Priya`,
   },
   {
-    from: "Sarah Chen", fromEmail: "sarah@work.com",
-    subject: "URGENT: Client call moved to 2 PM — you need to be there",
-    preview: "Acme moved the call up. They want to discuss the Q2 deliverables. You're the only one who has context.",
-    body: `Acme just moved the call to 2 PM today (it was originally Thursday). They specifically asked for you because of the API integration questions.
+    subject: "Can you cover the standup at 10?",
+    preview: "I'm going to be stuck in the client call. Just need someone to relay the sprint status.",
+    body: `I'm going to be stuck in the Hartwell client call until at least 10:30. 
 
-I know it's short notice. I can't handle the technical questions — you're the only one with full context on the integration timeline.
+Can you cover the 10am standup? Just relay where we are on the feature sprint — no prep needed, you know the status.
 
-Zoom link is the same as last time: zoom.us/j/123456789
-
-Please confirm you can make it.
-
-Sarah`,
+Thanks — Priya`,
   },
   {
-    from: "Priya Nair", fromEmail: "priya@work.com",
-    subject: "URGENT: Deploy is blocked — merge conflict in main",
-    preview: "CI is failing and we're blocked on the 4 PM deploy window. Need you to resolve the conflict in auth.ts.",
-    body: `The 4 PM deploy window closes in 45 minutes and CI is failing because of a merge conflict in lib/auth.ts between your branch and the hotfix that Tom merged this morning.
+    subject: "Heads up: client wants a call today",
+    preview: "Meridian are asking for an emergency sync. They flagged a bug in the integration.",
+    body: `Meridian just emailed. They've found a bug in the payment integration — transactions are duplicating under load.
 
-I'd resolve it myself but I don't have context on the auth changes you made.
+They want an emergency call today. I've proposed 2pm or 4pm. Do either work?
 
-Branch: feature/user-profiles
-File: lib/auth.ts lines 142-189
-
-Can you jump on this? I'll be in #engineering if you have questions.
+I'll need you on the call — you built the integration.
 
 — Priya`,
   },
 ];
 
-const newsletterTemplates = [
+// Tom: manager, threads and meeting requests
+const tomTemplates = [
   {
-    from: "The Browser", fromEmail: "editor@thebrowser.com",
-    subject: "Five things worth reading this week",
-    preview: "On AI and creativity, why cities are coming back, the best long read of the month, and more.",
-    body: `THE BROWSER — Five things worth reading
+    subject: "Re: Re: Q3 roadmap — are we aligned?",
+    preview: "I've added my comments on the doc. The main question is still prioritisation.",
+    body: `I've added comments to the doc. My main concern is still the prioritisation — we're trying to do too much in Q3.
 
-1. THE CREATIVITY QUESTION
-A 10,000-word piece on whether AI tools enhance or replace human creativity. The argument is more nuanced than the usual takes: the author spent six months using AI for their own work and found that the question itself was wrong. Worth the time.
+Key question I'd like us to answer before Friday: do we ship the new onboarding or the analytics dashboard? We can't staff both well.
 
-2. THE CITY IS BACK
-Urban economists on why foot traffic in major cities has recovered to 95% of pre-pandemic levels in 2025 — but in completely different neighborhoods than before. The old central business district is dying; the 20-minute neighborhood is thriving.
-
-3. THE BEST LONG READ THIS MONTH
-A profile of the last human chess grandmaster who still competes without AI assistance. Not really about chess.
-
-4. WORTH KNOWING
-- The WHO's new global health data is out
-- A quiet breakthrough in battery chemistry that nobody covered properly
-- The philosopher who predicted the attention economy in 1971
-
-5. ONE SENTENCE
-"The most dangerous phrase in any language is 'we've always done it this way.'"
-
-See you next week.`,
-  },
-  {
-    from: "Hacker Newsletter", fromEmail: "hi@hackernewsletter.com",
-    subject: "Hacker Newsletter #682 — the best of HN this week",
-    preview: "This week: a 10x faster Postgres query trick, the Rust vs Go debate reignites, and a beautiful essay on programming.",
-    body: `HACKER NEWSLETTER #682
-
-PROGRAMMING
-- The Postgres query trick that 10x'd our dashboard load time (very practical, read this)
-- Rust vs Go in 2025: a real comparison by someone who's shipped both
-- An essay: "Programming as Theory Building" — old Naur essay, still the best thing written about what programming actually is
-- uv is now the default Python tool for serious projects. Here's why.
-
-STARTUPS & BUSINESS
-- How Arc browser got to 1M users without paid acquisition
-- The anatomy of a $0-to-$10M ARR SaaS in 18 months
-- Why most "AI wrappers" will fail (and the ones that won't)
-
-SCIENCE
-- Quantum error correction just crossed a key threshold
-- A new type of superconductor was confirmed in three independent labs
-
-ASK HN THIS WEEK
-"What's the most underrated productivity tool you use?" — 1,200 comments, surprisingly good signal-to-noise ratio
-
-TOOL OF THE WEEK
-Ghostty terminal: finally, a terminal emulator that gets out of your way.`,
-  },
-  {
-    from: "Dense Discovery", fromEmail: "dense@densediscovery.com",
-    subject: "Dense Discovery #189 — design, tech, culture",
-    preview: "This week: a beautiful app, a sharp essay on digital minimalism, a tool for thinking, and more.",
-    body: `DENSE DISCOVERY #189
-
-DESIGN
-A redesigned transit map for Tokyo that's actually usable on a phone. The methodology behind it is more interesting than the map itself — the designer spent three months riding every line before touching a tool.
-
-ESSAY
-"Digital Minimalism is a Privilege" — on who gets to opt out of the attention economy and who doesn't. Uncomfortable but worth reading slowly.
-
-TOOL FOR THINKING
-Heptabase: a visual note-taking tool that actually makes sense for non-linear thinking. It's not trying to be Notion. Recommend trying it for a month.
-
-SOMETHING BEAUTIFUL
-A composer who writes music for specific buildings. The pieces are designed to interact with the acoustics of the space. There's a piece for a concrete car park in Berlin that's genuinely moving.
-
-QUOTE
-"The goal of design is not to make things look nice. It's to make things work better."
-
-Until next week.`,
-  },
-];
-
-const threadTemplates = [
-  {
-    from: "Tom Liu", fromEmail: "tom@work.com",
-    subject: "Re: Re: Re: Q3 planning — final decision needed",
-    preview: "Okay we've been going back and forth on this for two weeks. Can we just decide?",
-    body: `Okay we've been going back and forth on this for two weeks. Can we just decide?
-
-Here's where we are:
-- Option A (Marcus's proposal): Ship in October, full feature set, higher risk
-- Option B (my proposal): Ship in September, 80% feature set, lower risk
-- Option C (Sarah's proposal): Split the release, September for web, November for mobile
-
-I've laid out the tradeoffs three times now. Everyone agrees on the tradeoffs. The disagreement is about risk tolerance.
-
-Marcus is +1 for A. I'm +1 for B. Sarah says she's fine with either B or C.
-
-Can whoever has the final call just make the call? We're burning time.
+I'd like a decision by EOD Thursday so I can tell the team.
 
 — Tom
 
-------- Original Message -------
-From: Marcus Webb
-This is the third time I'm explaining why Option A is better...`,
+---
+From: Sarah (earlier in thread):
+"Both are on the roadmap, is there a reason we can't do both?"`,
   },
   {
-    from: "Design Team", fromEmail: "design@work.com",
-    subject: "Re: Onboarding flow — round 4 of feedback",
-    preview: "I've incorporated all the feedback from the last round. New Figma link inside.",
-    body: `I've incorporated all the feedback from round 3. Here's the new Figma link:
-figma.com/file/abc123/onboarding-v4
+    subject: "1:1 rescheduled to Thursday 3pm",
+    preview: "Had to move it — board prep taking over tomorrow morning. Same agenda.",
+    body: `Had to move our 1:1 to Thursday at 3pm — board prep is taking over Tuesday morning.
 
-Changes from last round:
-- Removed the "workspace" terminology (replaced with "project")
-- Condensed steps 3 and 4 into a single step
-- Added progress indicator throughout
-- Fixed the mobile overflow issue on step 2
-- Notification settings are now surfaced on step 5 instead of buried in settings
+Same agenda: sprint retrospective, the resourcing ask, and your career development check-in.
 
-Outstanding issues I haven't addressed yet:
-- The copywriter still needs to review the welcome email
-- We haven't decided on the default notification cadence
-- Tom's question about the API key setup step is still open
+Let me know if Thursday doesn't work.
 
-Hoping this is the last round before we move to dev. Let me know if there are blockers.
+— Tom`,
+  },
+  {
+    subject: "Feedback on your presentation draft",
+    preview: "Good structure overall. A few slides need work before we show it to stakeholders.",
+    body: `Good structure overall. Here's my feedback before you share with stakeholders:
 
-— Design Team
+Slide 3: The market size claim needs a source. Someone will ask.
+Slide 7: The roadmap dates are too specific — use quarters, not months.
+Slide 11: This one's strong. Lead with it if you can.
 
-[Thread started 3 weeks ago, 14 messages]`,
+Otherwise I think it's ready. Send me the revised version and I'll add it to the board deck.
+
+— Tom`,
+  },
+  {
+    subject: "Team offsite — can you join Thursday–Friday?",
+    preview: "We're doing two days in Bristol. Strategy + team building. Your input would be valuable.",
+    body: `We're doing two days in Bristol next week (Thursday–Friday) for the quarterly strategy offsite. Flights and hotel sorted.
+
+Agenda: morning sessions on Q4 priorities, afternoon team sessions. Dinner together Thursday night.
+
+Can you confirm you're available? I want your input on the product strategy section specifically.
+
+— Tom`,
   },
 ];
 
-const promoTemplates = [
+// Medium: newsletter
+const mediumTemplates = [
   {
-    from: "Linear", fromEmail: "noreply@linear.app",
-    subject: "Linear 2025: everything we shipped this year",
-    preview: "Cycles, Triage mode, new integrations, and a completely new mobile app. A year in review.",
-    body: `WHAT WE SHIPPED IN 2025
+    subject: "Medium Daily Digest — May 2",
+    preview: "Top stories: Why great engineers write boring code, the API design mistake everyone makes.",
+    body: `MEDIUM DAILY DIGEST
 
-New this year:
-→ Cycles 2.0 — a completely redesigned sprint system
-→ Triage Mode — never miss something important
-→ New mobile apps for iOS and Android
-→ GitHub PR sync that actually works
-→ 47 new integrations
-→ 30% performance improvement across the board
+YOUR TOP STORIES TODAY
 
-Thank you for being a Linear user. We're just getting started.
+1. Why Great Engineers Write Boring Code
+The counterintuitive principle behind maintainable systems. 8 min read. ★★★★★
 
-The Linear Team
+2. The API Design Mistake Everyone Makes (And How to Fix It)
+Pagination, versioning, error shapes — a field guide. 6 min read.
 
-— Unsubscribe · View in browser`,
+3. I Spent a Month Trying to Focus. Here's What Actually Worked.
+Not another productivity framework. An honest account. 5 min read.
+
+4. The Quiet Revolution in Database Design
+How event sourcing went from niche to mainstream. 10 min read.
+
+─────────────────────────────
+CURATED FOR YOU
+Based on: Software Engineering, Productivity, Design
+─────────────────────────────
+
+Unsubscribe · View in browser · medium.com`,
   },
   {
-    from: "Figma", fromEmail: "no-reply@figma.com",
-    subject: "Your Figma plan renews in 7 days",
-    preview: "Your Professional plan renews on May 8. $15/month. No action needed.",
-    body: `Your Figma Professional plan renews in 7 days.
+    subject: "Stories you'll love this week",
+    preview: "The problem with 'move fast and break things', a beautiful essay on deep work.",
+    body: `MEDIUM WEEKLY PICKS
+
+The problem with "move fast and break things" — and what to replace it with. A long read from a former early Facebook engineer. 14 min.
+
+A beautiful essay on deep work: what we lose when we optimise for output over understanding. 7 min.
+
+Why your API documentation is lying to your users — and a practical fix. 5 min.
+
+The science of habit stacking, explained for engineers. 4 min.
+
+─────
+Browse all stories at medium.com
+Unsubscribe`,
+  },
+  {
+    subject: "Because you read 'Clean Code'...",
+    preview: "New from the authors you follow: a piece on the limits of TDD, and more.",
+    body: `BECAUSE YOU READ CLEAN CODE
+
+New stories from writers you follow:
+
+Kent Beck on the limits of TDD (when it helps and when it slows you down). 6 min.
+
+The case against code comments — and the case for them. A debate. 8 min.
+
+On programming languages: why Rust is hard, and why that's the point. 5 min.
+
+─────
+medium.com | Unsubscribe`,
+  },
+];
+
+// GitHub: automated notifications
+const githubTemplates = [
+  {
+    subject: "PR #491 approved — ready to merge",
+    preview: "feature/payment-refactor was approved by @tom and @priya. CI passing.",
+    body: `Your pull request feature/payment-refactor (#491) was approved.
+
+Reviewers: @tom, @priya
+CI status: ✅ All checks passed
+Conflicts: None
+
+Review at: github.com/org/repo/pull/491`,
+  },
+  {
+    subject: "[repo/api] Issue #204 opened by @dependabot",
+    preview: "Bump express from 4.18.1 to 4.18.3 — security patch.",
+    body: `@dependabot opened issue #204 in org/repo
+
+Title: Bump express from 4.18.1 to 4.18.3
+Type: Security patch
+Severity: Moderate
+
+Review and merge: github.com/org/repo/pull/492`,
+  },
+  {
+    subject: "Your scheduled workflow failed",
+    preview: "nightly-backup failed on main. 1 step errored. View logs.",
+    body: `Workflow: nightly-backup
+Branch: main
+Status: ❌ Failed
+Step: "Upload to S3" — AccessDenied
+
+View full logs: github.com/org/repo/actions/runs/9812345`,
+  },
+  {
+    subject: "[org/repo] @priya mentioned you in a comment",
+    preview: "\"@you can you double-check the auth logic on line 142?\"",
+    body: `@priya mentioned you in a comment on PR #491:
+
+> @you can you double-check the auth logic on line 142? I'm not sure the refresh token handling is correct when the session expires mid-request.
+
+Reply: github.com/org/repo/pull/491#issuecomment-1234567`,
+  },
+];
+
+// Sarah: friend, casual
+const sarahTemplates = [
+  {
+    subject: "weekend?",
+    preview: "Are you around Saturday? Thinking of doing that hike we keep postponing.",
+    body: "Are you around Saturday? Thinking of doing that hike we keep postponing. Weather looks good finally.",
+  },
+  {
+    subject: "Re: dinner Thursday",
+    preview: "Works for me! Same place as last time?",
+    body: "Works for me! Same place as last time?",
+  },
+  {
+    subject: "you need to watch this",
+    preview: "Just send me a link trust me. 18 minutes. It's about attention spans.",
+    body: "Just send me a link trust me. 18 minutes. It's about attention spans. You'll think about it for days.",
+  },
+  {
+    subject: "quick question",
+    preview: "Do you still have that book I lent you? The one about habits?",
+    body: "Do you still have that book I lent you? The one about habits? Someone else wants to borrow it.",
+  },
+];
+
+// Figma: product updates / promos
+const figmaTemplates = [
+  {
+    subject: "Figma Config 2025 — save your spot",
+    preview: "Our annual conference is back. Two days of design, code, and community. Register now.",
+    body: `FIGMA CONFIG 2025
+
+June 18–19 · San Francisco + Online
+
+Two days of talks, workshops, and community. Topics this year: AI in design, design systems at scale, the future of design-to-code, and more.
+
+Early bird tickets available until May 15.
+
+Register: figma.com/config
+
+— The Figma Team
+
+Unsubscribe · figma.com`,
+  },
+  {
+    subject: "What's new in Figma — May update",
+    preview: "Dev Mode improvements, component search, and AI fill suggestions are now live.",
+    body: `WHAT'S NEW IN FIGMA
+
+This month:
+→ Dev Mode: better code snippets for React, Vue, and Android
+→ Component search across all libraries
+→ AI fill suggestions (beta) — describe what you need, Figma fills it
+→ Performance: 40% faster canvas on large files
+
+Read the full release notes at figma.com/whats-new
+
+The Figma Team | Unsubscribe`,
+  },
+  {
+    subject: "Your Figma plan renews in 3 days",
+    preview: "Professional plan · $15/month · renews May 5. No action needed.",
+    body: `Your Figma Professional plan renews in 3 days.
 
 Plan: Professional
 Amount: $15.00 / month
-Renewal date: May 8, 2025
-Payment method: Visa ending in 4821
+Renewal: May 5, 2025
+Card: Visa ending 4821
 
-No action needed. Your subscription will automatically renew.
+No action needed.
 
-Questions? Visit figma.com/billing or contact support.
-
-Figma, Inc.`,
-  },
-  {
-    from: "Vercel", fromEmail: "notifications@vercel.com",
-    subject: "Your deployment succeeded — adaptive-reader",
-    preview: "adaptive-reader was deployed to production 2 minutes ago. Build time: 34s.",
-    body: `Your deployment was successful.
-
-Project: adaptive-reader
-Environment: Production
-Branch: main
-Commit: a3f9c12 — "fix: update email behavior tracking"
-Build time: 34 seconds
-Status: Ready ✓
-
-Preview: adaptive-reader.vercel.app
-Deployment URL: adaptive-reader-git-main.vercel.app
-
-Vercel`,
+Manage billing at figma.com/billing | Unsubscribe`,
   },
 ];
 
-const onelinerTemplates = [
+// Mum: personal
+const mumTemplates = [
   {
-    from: "Tom Liu", fromEmail: "tom@work.com",
-    subject: "Re: Standup notes",
-    preview: "Sounds good, thanks for sending these over.",
-    body: "Sounds good, thanks for sending these over.",
+    subject: "Are you eating well?",
+    preview: "Just checking in. Your aunt asked about you. Call when you can.",
+    body: `Just checking in. Your aunt asked about you at Sunday lunch — I told her you're very busy with work but doing well.
+
+Are you eating properly? You always forget to eat when you're stressed.
+
+Call when you get a chance. No rush, just miss your voice.
+
+Love, Mum`,
   },
   {
-    from: "Marcus Webb", fromEmail: "marcus@work.com",
-    subject: "Re: Lunch on Thursday?",
-    preview: "Works for me. See you at 12:30.",
-    body: "Works for me. See you at 12:30.",
+    subject: "News from home",
+    preview: "The garden is coming along. Dad fixed the fence. We saw an old friend of yours.",
+    body: `The garden is coming along beautifully this year. Your dad finally fixed the back fence (only took him three years).
+
+We ran into Jamie at the market — they're doing well, have a little one now. Time flies.
+
+Nothing much else to report. Hope work is going well. We're proud of you.
+
+Love always, Mum`,
   },
   {
-    from: "Priya Nair", fromEmail: "priya@work.com",
-    subject: "Re: PR review",
-    preview: "LGTM, approved and merged.",
-    body: "LGTM, approved and merged.",
-  },
-  {
-    from: "GitHub", fromEmail: "noreply@github.com",
-    subject: "Your PR was merged",
-    preview: "feature/user-profiles was merged into main by tom.",
-    body: "feature/user-profiles was merged into main by tom.",
-  },
-  {
-    from: "Alex Kim", fromEmail: "alex@work.com",
-    subject: "Re: Friday retro",
-    preview: "Can't make it — I'll async in the doc after.",
-    body: "Can't make it — I'll async in the doc after.",
-  },
-  {
-    from: "Sarah Chen", fromEmail: "sarah@work.com",
-    subject: "Re: Invoice",
-    preview: "Got it, passing to finance now.",
-    body: "Got it, passing to finance now.",
+    subject: "Can you make it for Easter?",
+    preview: "We're doing a small lunch. Your cousin will be here. It would mean a lot.",
+    body: `We're doing a small Easter lunch — just family, nothing big. Your cousin is coming down from Edinburgh.
+
+It would mean a lot if you could make it. You haven't been home since Christmas.
+
+Let me know soon so I can plan the food. 
+
+Love, Mum`,
   },
 ];
+
+const SENDER_TEMPLATES: Record<string, { from: string; fromEmail: string; type: EmailType; templates: typeof priyaTemplates }> = {
+  priya: { from: "Priya Nair", fromEmail: "priya@work.com", type: "urgent", templates: priyaTemplates },
+  tom: { from: "Tom Lee", fromEmail: "tom@work.com", type: "thread", templates: tomTemplates },
+  medium: { from: "Medium Daily Digest", fromEmail: "noreply@medium.com", type: "newsletter", templates: mediumTemplates },
+  github: { from: "GitHub", fromEmail: "noreply@github.com", type: "notification", templates: githubTemplates },
+  sarah: { from: "Sarah Park", fromEmail: "sarah@personal.com", type: "personal", templates: sarahTemplates },
+  figma: { from: "Figma", fromEmail: "noreply@figma.com", type: "promo", templates: figmaTemplates },
+  mum: { from: "Mum", fromEmail: "mum@gmail.com", type: "personal", templates: mumTemplates },
+};
+
+export const SENDER_KEYS = Object.keys(SENDER_TEMPLATES);
 
 function randomFrom<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
+const senderCycle = [...SENDER_KEYS, ...SENDER_KEYS, "priya", "github", "medium"]; // weighted
+let cycleIdx = 0;
+
 export function generateEmail(): Email {
-  const types: EmailType[] = ["urgent", "newsletter", "thread", "promo", "oneliner"];
-  const weights = [0.15, 0.2, 0.2, 0.25, 0.2];
-  const rand = Math.random();
-  let cumulative = 0;
-  let type: EmailType = "promo";
-  for (let i = 0; i < types.length; i++) {
-    cumulative += weights[i];
-    if (rand < cumulative) { type = types[i]; break; }
-  }
-
-  let template;
-  switch (type) {
-    case "urgent": template = randomFrom(urgentTemplates); break;
-    case "newsletter": template = randomFrom(newsletterTemplates); break;
-    case "thread": template = randomFrom(threadTemplates); break;
-    case "oneliner": template = randomFrom(onelinerTemplates); break;
-    default: template = randomFrom(promoTemplates); break;
-  }
-
+  const key = senderCycle[cycleIdx % senderCycle.length];
+  cycleIdx++;
+  const sender = SENDER_TEMPLATES[key];
+  const tpl = randomFrom(sender.templates);
   return {
     id: uid(),
-    ...template,
-    type,
+    from: sender.from,
+    fromEmail: sender.fromEmail,
+    type: sender.type,
+    subject: tpl.subject,
+    preview: tpl.preview,
+    body: tpl.body,
     timestamp: new Date(),
     isRead: false,
     isArchived: false,
@@ -339,91 +377,77 @@ export function generateEmail(): Email {
   };
 }
 
+// ── Initial inbox ──────────────────────────────────────────────────────────
+// Mix of senders to give the learning system something to display from the start
 export const initialEmails: Email[] = [
   {
-    id: "1", from: "Sarah Chen", fromEmail: "sarah@work.com", type: "urgent",
-    subject: "URGENT: Feedback needed on proposal before 5 PM",
-    preview: "I sent you the updated proposal this morning. Client is waiting on our response.",
-    body: `I sent you the updated proposal this morning — did you get a chance to look at it?
-
-The client (Acme) is waiting on our response. They want to know if we can hit the September deadline for the API integration. Their legal team also had questions about the SLA terms.
-
-I've addressed everything from the last round of comments. The main outstanding question is whether we can commit to 99.9% uptime on the new infrastructure — I need your read on that.
-
-Can you review and respond before 5 PM? I'd rather give them a same-day response.
-
-Sarah`,
-    timestamp: new Date(Date.now() - 1200000), isRead: false, isArchived: false,
+    id: "i1", from: "Priya Nair", fromEmail: "priya@work.com", type: "urgent",
+    subject: "URGENT: Need your call on the Acme proposal",
+    preview: "They're waiting for a decision on the SLA terms. Can you respond before 3 PM?",
+    body: priyaTemplates[0].body,
+    timestamp: new Date(Date.now() - 900_000), isRead: false, isArchived: false,
   },
   {
-    id: "2", from: "The Browser", fromEmail: "editor@thebrowser.com", type: "newsletter",
-    subject: "Five things worth reading this week",
-    preview: "On AI creativity, the city comeback, the best long read of the month.",
-    body: newsletterTemplates[0].body,
-    timestamp: new Date(Date.now() - 3600000), isRead: false, isArchived: false,
+    id: "i2", from: "Tom Lee", fromEmail: "tom@work.com", type: "thread",
+    subject: "Re: Re: Q3 roadmap — are we aligned?",
+    preview: "I've added my comments on the doc. The main question is still prioritisation.",
+    body: tomTemplates[0].body,
+    timestamp: new Date(Date.now() - 3_600_000), isRead: false, isArchived: false,
   },
   {
-    id: "3", from: "Tom Liu", fromEmail: "tom@work.com", type: "thread",
-    subject: "Re: Re: Q3 planning — final decision needed",
-    preview: "Okay we've been going back and forth on this for two weeks. Can we just decide?",
-    body: threadTemplates[0].body,
-    timestamp: new Date(Date.now() - 7200000), isRead: false, isArchived: false,
+    id: "i3", from: "Medium Daily Digest", fromEmail: "noreply@medium.com", type: "newsletter",
+    subject: "Medium Daily Digest — May 2",
+    preview: "Top stories: Why great engineers write boring code, the API design mistake everyone makes.",
+    body: mediumTemplates[0].body,
+    timestamp: new Date(Date.now() - 7_200_000), isRead: false, isArchived: false,
   },
   {
-    id: "4", from: "Linear", fromEmail: "noreply@linear.app", type: "promo",
-    subject: "Linear 2025: everything we shipped",
-    preview: "Cycles, Triage mode, new integrations, and a completely new mobile app.",
-    body: promoTemplates[0].body,
-    timestamp: new Date(Date.now() - 10800000), isRead: false, isArchived: false,
+    id: "i4", from: "GitHub", fromEmail: "noreply@github.com", type: "notification",
+    subject: "PR #491 approved — ready to merge",
+    preview: "feature/payment-refactor was approved by @tom and @priya. CI passing.",
+    body: githubTemplates[0].body,
+    timestamp: new Date(Date.now() - 1_800_000), isRead: false, isArchived: false,
   },
   {
-    id: "5", from: "Marcus Webb", fromEmail: "marcus@work.com", type: "urgent",
-    subject: "URGENT: Need your decision on the infrastructure proposal",
-    preview: "We need to decide by EOD or we lose the pricing window with AWS.",
-    body: `We have until end of day to lock in the AWS enterprise pricing. After that, the discount expires and we're back to standard rates — that's roughly $40k more per year.
-
-I've sent you the proposal twice. The short version: move the data pipeline to us-east-2, add a read replica, and pre-commit to 2-year reserved instances.
-
-The risk is low. The savings are real. I just need a yes or no so I can respond to our rep.
-
-What's the call?
-
-Marcus`,
-    timestamp: new Date(Date.now() - 900000), isRead: false, isArchived: false,
+    id: "i5", from: "Mum", fromEmail: "mum@gmail.com", type: "personal",
+    subject: "Are you eating well?",
+    preview: "Just checking in. Your aunt asked about you. Call when you can.",
+    body: mumTemplates[0].body,
+    timestamp: new Date(Date.now() - 10_800_000), isRead: false, isArchived: false,
   },
   {
-    id: "6", from: "Hacker Newsletter", fromEmail: "hi@hackernewsletter.com", type: "newsletter",
-    subject: "Hacker Newsletter #682",
-    preview: "The best of HN this week: Postgres tricks, Rust vs Go, and an essay on programming.",
-    body: newsletterTemplates[1].body,
-    timestamp: new Date(Date.now() - 14400000), isRead: false, isArchived: false,
+    id: "i6", from: "Sarah Park", fromEmail: "sarah@personal.com", type: "personal",
+    subject: "weekend?",
+    preview: "Are you around Saturday? Thinking of doing that hike we keep postponing.",
+    body: sarahTemplates[0].body,
+    timestamp: new Date(Date.now() - 5_400_000), isRead: false, isArchived: false,
   },
   {
-    id: "7", from: "Vercel", fromEmail: "notifications@vercel.com", type: "promo",
-    subject: "Your deployment succeeded",
-    preview: "adaptive-reader was deployed to production. Build time: 34s.",
-    body: promoTemplates[2].body,
-    timestamp: new Date(Date.now() - 1800000), isRead: true, isArchived: false,
+    id: "i7", from: "Figma", fromEmail: "noreply@figma.com", type: "promo",
+    subject: "Figma Config 2025 — save your spot",
+    preview: "Our annual conference is back. Two days of design, code, and community.",
+    body: figmaTemplates[0].body,
+    timestamp: new Date(Date.now() - 14_400_000), isRead: false, isArchived: false,
   },
   {
-    id: "8", from: "Alex Kim", fromEmail: "alex@work.com", type: "oneliner",
-    subject: "Re: PR review",
-    preview: "LGTM, approved and merged.",
-    body: "LGTM, approved and merged.",
-    timestamp: new Date(Date.now() - 5400000), isRead: false, isArchived: false,
+    id: "i8", from: "Priya Nair", fromEmail: "priya@work.com", type: "urgent",
+    subject: "Can you cover the standup at 10?",
+    preview: "I'm going to be stuck in the client call. Just need someone to relay the sprint status.",
+    body: priyaTemplates[2].body,
+    timestamp: new Date(Date.now() - 600_000), isRead: false, isArchived: false,
   },
   {
-    id: "9", from: "Figma", fromEmail: "no-reply@figma.com", type: "promo",
-    subject: "Your Figma plan renews in 7 days",
-    preview: "Your Professional plan renews on May 8. $15/month. No action needed.",
-    body: promoTemplates[1].body,
-    timestamp: new Date(Date.now() - 18000000), isRead: false, isArchived: false,
+    id: "i9", from: "GitHub", fromEmail: "noreply@github.com", type: "notification",
+    subject: "Your scheduled workflow failed",
+    preview: "nightly-backup failed on main. 1 step errored. View logs.",
+    body: githubTemplates[2].body,
+    timestamp: new Date(Date.now() - 2_700_000), isRead: false, isArchived: false,
   },
   {
-    id: "10", from: "Design Team", fromEmail: "design@work.com", type: "thread",
-    subject: "Re: Onboarding flow — round 4 of feedback",
-    preview: "I've incorporated all the feedback from the last round. New Figma link inside.",
-    body: threadTemplates[1].body,
-    timestamp: new Date(Date.now() - 21600000), isRead: false, isArchived: false,
+    id: "i10", from: "Figma", fromEmail: "noreply@figma.com", type: "promo",
+    subject: "What's new in Figma — May update",
+    preview: "Dev Mode improvements, component search, and AI fill suggestions are now live.",
+    body: figmaTemplates[1].body,
+    timestamp: new Date(Date.now() - 18_000_000), isRead: false, isArchived: false,
   },
 ];
